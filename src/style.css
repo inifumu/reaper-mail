@@ -2,3 +2,19 @@
 
 /* Instruksi untuk Tailwind v4: Gunakan class .dark untuk mengaktifkan dark mode */
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* Membawa kembali racikan animasi legacy */
+@keyframes dropdownScale {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(-5px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-dropdown {
+  animation: dropdownScale 0.2s ease-out forwards;
+}

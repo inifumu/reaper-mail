@@ -12,7 +12,7 @@ const { isDark, toggleTheme } = useTheme();
   >
     <div class="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
       <div
-        class="flex items-center gap-2 text-zinc-900 dark:text-zinc-100 transition-transform hover:scale-105 cursor-pointer"
+        class="flex items-center gap-2 text-zinc-900 dark:text-zinc-100 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
       >
         <MailOpen class="text-indigo-500 w-5 h-5" />
         <h1 class="font-semibold text-lg tracking-tight">reaper/mail</h1>
@@ -36,8 +36,12 @@ const { isDark, toggleTheme } = useTheme();
             class="w-9 h-5 rounded-full bg-zinc-300 dark:bg-zinc-700 relative cursor-pointer transition-all duration-300 ring-0 group-hover:ring-2 ring-indigo-500/30"
           >
             <div
-              class="w-3.5 h-3.5 bg-white rounded-full absolute top-[3px] transition-transform duration-300 ease-out"
-              :class="isDark ? 'translate-x-[20px]' : 'translate-x-[3px]'"
+              class="w-3.5 h-3.5 rounded-full absolute top-[3px] transition-all duration-300 ease-out"
+              :class="
+                isDark
+                  ? 'translate-x-[20px] bg-white'
+                  : 'translate-x-[3px] bg-zinc-900'
+              "
             ></div>
           </div>
         </button>
