@@ -1,13 +1,26 @@
-<template>
-  <div id="app-container">
-    <h1>Reaper Mail</h1>
-  </div>
-</template>
-
 <script setup>
-// Nanti logika utama kita taruh di sini
+import Header from "./components/Header.vue";
+import Toast from "./components/Toast.vue";
 </script>
 
-<style scoped>
-/* Styling khusus untuk komponen ini */
-</style>
+<template>
+  <div
+    class="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans antialiased flex flex-col transition-colors duration-300"
+  >
+    <Header />
+
+    <main
+      class="flex-grow max-w-5xl mx-auto w-full px-4 py-8 flex flex-col gap-6"
+    >
+      <div
+        class="flex items-center justify-center h-64 border-2 border-dashed border-zinc-300 dark:border-zinc-800 rounded-xl"
+      >
+        <p class="text-zinc-500 dark:text-zinc-400">
+          Area Control Bar & Inbox sedang dibangun...
+        </p>
+      </div>
+    </main>
+
+    <Toast />
+  </div>
+</template>
