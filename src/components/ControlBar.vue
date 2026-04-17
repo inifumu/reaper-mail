@@ -17,18 +17,16 @@ const {
   supportedDomains,
   selectedDomain,
   isLoadingRandom,
+  fullEmail,
+  isBackgroundSyncing,
   fetchDomains,
   generateRandomUsername,
+  fetchEmails,
 } = useMail();
 const { showToast } = useToast();
 
 const isDropdownOpen = ref(false);
 const isCopied = ref(false);
-
-const fullEmail = computed(() => {
-  if (!username.value || !selectedDomain.value) return "";
-  return `${username.value}@${selectedDomain.value}`;
-});
 
 const toggleDropdown = () => {
   isDropdownOpen.value = !isDropdownOpen.value;
@@ -62,7 +60,7 @@ const handleSync = () => {
     showToast("Isi username terlebih dahulu", "error");
     return;
   }
-  showToast("Fitur Sync akan segera disambungkan", "success");
+  fetchEmails(); // Panggil fungsi API sebenarnya!
 };
 
 onMounted(async () => {
@@ -184,7 +182,11 @@ onMounted(async () => {
           type="button"
           class="flex-grow md:flex-grow-0 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 font-semibold rounded-lg text-sm px-6 py-2.5 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0.5 flex items-center justify-center gap-2 whitespace-nowrap shadow-sm hover:shadow-md active:shadow-none"
         >
-          <RefreshCw class="w-4 h-4" /> Sync
+          <RefreshCw
+            class="w-4 h-4"
+            :class="{ 'animate-spin': isBackgroundSyncing }"
+          />
+          Sync
         </button>
       </div>
     </div>

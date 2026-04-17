@@ -1,7 +1,8 @@
 <script setup>
 import Header from "./components/Header.vue";
 import Toast from "./components/Toast.vue";
-import ControlBar from "./components/ControlBar.vue"; // <-- Tambahkan ini
+import ControlBar from "./components/ControlBar.vue";
+import InboxList from "./components/InboxList.vue";
 </script>
 
 <template>
@@ -14,6 +15,7 @@ import ControlBar from "./components/ControlBar.vue"; // <-- Tambahkan ini
       class="flex-grow max-w-5xl mx-auto w-full px-4 py-8 flex flex-col gap-6"
     >
       <ControlBar />
+      <InboxList />
     </main>
 
     <Toast />
