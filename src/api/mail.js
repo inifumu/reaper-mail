@@ -1,149 +1,110 @@
-const API_BASE = "https://temp-mail.itstachi.workers.dev";
+export const API_BASE = "https://temp-mail.itstachi.workers.dev";
+const FALLBACK_DOMAINS = ["raverse.web.id", "nurulhudagajahan.web.id"];
+
+export class MailApiError extends Error {
+  constructor({ message, name = "MailApiError", status = 0, note = null }) {
+    super(message);
+    this.name = name;
+    this.status = status;
+    this.note = note;
+    this.supportedDomains = note?.supported_domains || [];
+  }
+}
+
+export async function requestJson(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (cause) {
+    throw new MailApiError({ message: cause.message || "Network request failed" });
+  }
+
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new MailApiError({
+      message: "The server returned an invalid response",
+      status: response.status,
+    });
+  }
+
+  if (!response.ok || data.success === false) {
+    throw new MailApiError({
+      message: data.error?.message || `Request failed with status ${response.status}`,
+      name: data.error?.name || "MailApiError",
+      status: response.status,
+      note: data.note || null,
+    });
+  }
+  return data.result;
+}
+
+function randomFallback() {
+  const prefixes = ["cyber", "neon", "mystic", "dark", "soul", "ghost", "tech", "void", "zero", "swift"];
+  const suffixes = ["reaper", "hunter", "dev", "pulse", "shadow", "mail", "ninja", "strike", "storm", "core"];
+  return `${prefixes[Math.floor(Math.random() * prefixes.length)]}.${suffixes[Math.floor(Math.random() * suffixes.length)]}${Math.floor(Math.random() * 90) + 10}`;
+}
 
 export const mailApi = {
-  // Ambil daftar domain yang didukung
   async getDomains() {
     try {
-      const res = await fetch(`${API_BASE}/domains`);
-      const data = await res.json();
-      return data.success && data.result.length > 0
-        ? data.result
-        : ["reaper.web.id"];
-    } catch (e) {
-      return ["reaper.web.id"];
+      const result = await requestJson(`${API_BASE}/domains`);
+      return result.length > 0 ? result : FALLBACK_DOMAINS;
+    } catch {
+      return FALLBACK_DOMAINS;
     }
   },
 
-  // Generate username acak
   async getRandomUsername() {
-    const fallbackWords = {
-      prefix: [
-        "cyber",
-        "neon",
-        "mystic",
-        "dark",
-        "soul",
-        "ghost",
-        "tech",
-        "void",
-        "zero",
-        "swift",
-      ],
-      suffix: [
-        "reaper",
-        "hunter",
-        "dev",
-        "pulse",
-        "shadow",
-        "mail",
-        "ninja",
-        "strike",
-        "storm",
-        "core",
-      ],
-    };
-
-    const getFallback = () => {
-      const p =
-        fallbackWords.prefix[
-          Math.floor(Math.random() * fallbackWords.prefix.length)
-        ];
-      const s =
-        fallbackWords.suffix[
-          Math.floor(Math.random() * fallbackWords.suffix.length)
-        ];
-      const n = Math.floor(Math.random() * 90) + 10;
-      return `${p}.${s}${n}`;
-    };
-
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 1000);
-      const res = await fetch("https://randomuser.me/api/?inc=login", {
+      const response = await fetch("https://randomuser.me/api/?inc=login", {
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        return data.results[0].login.username
-          .replace(/[^a-zA-Z0-9.]/g, "")
-          .toLowerCase();
-      }
-      return getFallback();
-    } catch (error) {
-      return getFallback();
+      if (!response.ok) return randomFallback();
+      const data = await response.json();
+      return data.results[0].login.username
+        .replace(/[^a-zA-Z0-9.]/g, "")
+        .toLowerCase();
+    } catch {
+      return randomFallback();
     }
   },
 
-  // Ambil daftar email (bisa di-extend untuk count juga)
   async getEmails(emailAddress, limit = 50, offset = 0) {
-    const [listRes, countRes] = await Promise.all([
-      fetch(
-        `${API_BASE}/emails/${emailAddress}?limit=${limit}&offset=${offset}`,
-      ),
-      fetch(`${API_BASE}/emails/count/${emailAddress}`),
+    const encoded = encodeURIComponent(emailAddress);
+    const [emails, countResult] = await Promise.all([
+      requestJson(`${API_BASE}/emails/${encoded}?limit=${limit}&offset=${offset}`),
+      requestJson(`${API_BASE}/emails/count/${encoded}`).catch(() => ({ count: 0 })),
     ]);
-
-    const listData = await listRes.json();
-    let count = 0;
-
-    if (!listRes.ok || !listData.success) {
-      throw new Error(listData.error?.message || "Failed to fetch emails");
-    }
-
-    if (countRes.ok) {
-      const countData = await countRes.json();
-      if (countData.success) count = countData.result.count;
-    }
-
     return {
-      emails: listData.result || [],
-      totalCount:
-        count === 0 && (listData.result || []).length > 0
-          ? listData.result.length
-          : count,
+      emails,
+      totalCount: countResult.count === 0 && emails.length > 0 ? emails.length : countResult.count,
     };
   },
 
-  // Hapus semua email
-  async deleteAllEmails(emailAddress) {
-    const res = await fetch(`${API_BASE}/emails/${emailAddress}`, {
-      method: "DELETE",
-    });
-    return await res.json();
+  deleteAllEmails(emailAddress) {
+    return requestJson(`${API_BASE}/emails/${encodeURIComponent(emailAddress)}`, { method: "DELETE" });
   },
-
-  // Ambil detail spesifik 1 email
-  async getEmailDetail(emailId) {
-    const res = await fetch(`${API_BASE}/inbox/${emailId}`);
-    return await res.json();
+  getEmailDetail(emailId) {
+    return requestJson(`${API_BASE}/inbox/${encodeURIComponent(emailId)}`);
   },
-
-  // Hapus 1 email spesifik
-  async deleteSingleEmail(emailId) {
-    const res = await fetch(`${API_BASE}/inbox/${emailId}`, {
-      method: "DELETE",
-    });
-    return await res.json();
+  deleteSingleEmail(emailId) {
+    return requestJson(`${API_BASE}/inbox/${encodeURIComponent(emailId)}`, { method: "DELETE" });
   },
-
-  // Ambil daftar attachment
-  async getAttachments(emailId) {
-    const res = await fetch(`${API_BASE}/inbox/${emailId}/attachments`);
-    return await res.json();
+  getAttachments(emailId) {
+    return requestJson(`${API_BASE}/inbox/${encodeURIComponent(emailId)}/attachments`);
   },
-
-  // Hapus attachment
-  async deleteAttachment(attachmentId) {
-    const res = await fetch(`${API_BASE}/attachments/${attachmentId}`, {
-      method: "DELETE",
-    });
-    return await res.json();
+  getAllAttachments(emailAddress, limit = 50, offset = 0) {
+    return requestJson(`${API_BASE}/emails/${encodeURIComponent(emailAddress)}/attachments?limit=${limit}&offset=${offset}`);
   },
-
-  // URL untuk Download Attachment
+  deleteAttachment(attachmentId) {
+    return requestJson(`${API_BASE}/attachments/${encodeURIComponent(attachmentId)}`, { method: "DELETE" });
+  },
   getDownloadUrl(attachmentId) {
-    return `${API_BASE}/attachments/${attachmentId}`;
+    return `${API_BASE}/attachments/${encodeURIComponent(attachmentId)}`;
   },
 };
