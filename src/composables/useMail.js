@@ -1,7 +1,7 @@
 import { computed, ref, watch } from "vue";
 import { mailApi } from "../api/mail";
 import { mailboxPath, parseMailboxPath } from "../utils/mailboxPath";
-import { createRequestGate, shouldAutoSync } from "./mailState";
+import { createPollingController, createRequestGate, shouldAutoSync } from "./mailState";
 import { useI18n } from "./useI18n";
 import { useToast } from "./useToast";
 
@@ -44,25 +44,33 @@ const deletingAttachmentIds = ref(new Set());
 const inboxGate = createRequestGate();
 const detailGate = createRequestGate();
 const attachmentGate = createRequestGate();
-let syncTimer = null;
 let initialized = false;
 let initializing = null;
 let identityReady = false;
+const handlePopState = () => applyPath(location.pathname);
 
 const fullEmail = computed(() => {
   const user = username.value.trim();
   return user && selectedDomain.value ? `${user}@${selectedDomain.value}` : "";
 });
 
+const polling = createPollingController({
+  refresh: fetchEmailsBackground,
+  isEligible: () =>
+    shouldAutoSync({
+      address: fullEmail.value,
+      hasSynced: true,
+      visible: true,
+      detailOpen: Boolean(selectedEmail.value),
+      modalOpen: isAttachmentModalOpen.value,
+    }),
+  document: typeof document === "undefined" ? undefined : document,
+});
+
 function replaceSet(source, value, add) {
   const next = new Set(source.value);
   add ? next.add(value) : next.delete(value);
   source.value = next;
-}
-
-function stopAutoSync() {
-  if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = null;
 }
 
 function invalidateRequests() {
@@ -72,7 +80,7 @@ function invalidateRequests() {
 }
 
 function clearMailboxData() {
-  stopAutoSync();
+  polling.reset();
   invalidateRequests();
   emails.value = [];
   totalCount.value = 0;
@@ -94,16 +102,6 @@ watch([username, selectedDomain], ([user, domain], [oldUser, oldDomain]) => {
   if (identityReady && (user !== oldUser || domain !== oldDomain)) clearMailboxData();
 });
 
-function scheduleAutoSync() {
-  stopAutoSync();
-  if (!shouldAutoSync({
-    address: fullEmail.value,
-    detailOpen: Boolean(selectedEmail.value),
-    modalOpen: isAttachmentModalOpen.value,
-  })) return;
-  syncTimer = setTimeout(fetchEmailsBackground, 10000);
-}
-
 function setHistory(address, replace = false) {
   if (typeof history === "undefined") return;
   const method = replace ? "replaceState" : "pushState";
@@ -118,7 +116,7 @@ async function fetchDomains() {
 }
 
 async function generateRandomUsername() {
-  stopAutoSync();
+  polling.reset();
   isLoadingRandom.value = true;
   const { showToast } = useToast();
   const { t } = useI18n();
@@ -133,38 +131,42 @@ async function generateRandomUsername() {
 
 async function fetchEmails({ updateHistory = true, background = false } = {}) {
   const address = fullEmail.value;
-  if (!address) return;
+  if (!address) return false;
+  if (!background) polling.beginManual();
   const token = inboxGate.next();
   background ? (isBackgroundSyncing.value = true) : (isLoadingEmails.value = true);
   if (!background) inboxError.value = null;
   try {
     const data = await mailApi.getEmails(address);
-    if (!inboxGate.isCurrent(token) || address !== fullEmail.value) return;
+    if (!inboxGate.isCurrent(token) || address !== fullEmail.value) return false;
     emails.value = data.emails;
     totalCount.value = data.totalCount;
     if (updateHistory && !background) setHistory(address);
+    if (!background) polling.markSynced();
+    return true;
   } catch (error) {
-    if (!inboxGate.isCurrent(token)) return;
+    if (!inboxGate.isCurrent(token)) return false;
     if (!background) {
       inboxError.value = error;
       emails.value = [];
       totalCount.value = 0;
+      polling.resume();
     }
+    return false;
   } finally {
     if (inboxGate.isCurrent(token)) {
       isLoadingEmails.value = false;
       isBackgroundSyncing.value = false;
-      scheduleAutoSync();
     }
   }
 }
 
 async function fetchEmailsBackground() {
-  await fetchEmails({ updateHistory: false, background: true });
+  return fetchEmails({ updateHistory: false, background: true });
 }
 
 async function openEmail(emailMeta) {
-  stopAutoSync();
+  polling.pause();
   const token = detailGate.next();
   selectedEmail.value = { ...emailMeta, attachments: [] };
   isLoadingSingle.value = true;
@@ -194,7 +196,7 @@ function closeEmail() {
   detailGate.invalidate();
   selectedEmail.value = null;
   detailError.value = null;
-  scheduleAutoSync();
+  polling.resume();
 }
 
 async function deleteSingleEmail(id) {
@@ -238,7 +240,7 @@ async function deleteAllEmails() {
 
 async function openAttachments() {
   if (!fullEmail.value) return;
-  stopAutoSync();
+  polling.pause();
   isAttachmentModalOpen.value = true;
   isLoadingAttachments.value = true;
   attachmentError.value = null;
@@ -256,7 +258,7 @@ async function openAttachments() {
 function closeAttachments() {
   attachmentGate.invalidate();
   isAttachmentModalOpen.value = false;
-  scheduleAutoSync();
+  polling.resume();
 }
 
 async function deleteAttachment(attachment) {
@@ -297,8 +299,19 @@ async function applyPath(pathname, replace = false) {
   return true;
 }
 
+function destroy() {
+  polling.detach();
+  if (typeof window !== "undefined") {
+    window.removeEventListener("popstate", handlePopState);
+  }
+}
+
 async function initialize() {
-  if (initialized) return;
+  if (initialized) {
+    polling.attach();
+    if (typeof window !== "undefined") window.addEventListener("popstate", handlePopState);
+    return;
+  }
   if (initializing) return initializing;
   initializing = (async () => {
     await fetchDomains();
@@ -309,8 +322,9 @@ async function initialize() {
       await fetchEmails({ updateHistory: false });
     }
     if (typeof window !== "undefined") {
-      window.addEventListener("popstate", () => applyPath(location.pathname));
+      window.addEventListener("popstate", handlePopState);
     }
+    polling.attach();
     initialized = true;
   })();
   return initializing;
@@ -322,9 +336,9 @@ export function useMail() {
     emails, totalCount, isLoadingEmails, isBackgroundSyncing, inboxError,
     selectedEmail, isLoadingSingle, detailError, isDeletingAll, deletingEmailIds,
     isAttachmentModalOpen, allAttachments, isLoadingAttachments, attachmentError,
-    deletingAttachmentIds, initialize, fetchDomains, generateRandomUsername, fetchEmails,
+    deletingAttachmentIds, initialize, destroy, fetchDomains, generateRandomUsername, fetchEmails,
     openEmail, closeEmail, deleteSingleEmail, deleteAllEmails, openAttachments,
-    closeAttachments, deleteAttachment, stopAutoSync,
+    closeAttachments, deleteAttachment,
     getDownloadUrl: mailApi.getDownloadUrl,
   };
 }

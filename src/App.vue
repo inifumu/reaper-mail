@@ -9,9 +9,9 @@ import Header from "./components/Header.vue";
 import InboxList from "./components/InboxList.vue";
 import Toast from "./components/Toast.vue";
 
-const { selectedEmail, initialize, stopAutoSync } = useMail();
+const { selectedEmail, initialize, destroy } = useMail();
 onMounted(initialize);
-onBeforeUnmount(stopAutoSync);
+onBeforeUnmount(destroy);
 </script>
 
 <template>
